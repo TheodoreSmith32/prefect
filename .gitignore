@@ -1,0 +1,24 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Prefect local state
+.prefect/
+
+# Logs
+*.log
+
+# Windows / WSL metadata
+*:Zone.Identifier
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

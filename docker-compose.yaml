@@ -1,0 +1,60 @@
+services:
+  # Metadata database for Prefect Server (separate from your business Postgres)
+  prefect-db:
+    image: postgres:16-alpine
+    container_name: prefect-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PREFECT_DB_USER:-prefect}
+      POSTGRES_PASSWORD: ${PREFECT_DB_PASSWORD:-prefect}
+      POSTGRES_DB: ${PREFECT_DB_NAME:-prefect}
+    volumes:
+      - prefect_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PREFECT_DB_USER:-prefect} -d ${PREFECT_DB_NAME:-prefect}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Prefect API + UI  ->  http://localhost:4200
+  prefect-server:
+    image: prefecthq/prefect:3-latest
+    container_name: prefect-server
+    restart: unless-stopped
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${PREFECT_DB_USER:-prefect}:${PREFECT_DB_PASSWORD:-prefect}@prefect-db:5432/${PREFECT_DB_NAME:-prefect}
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_UI_API_URL: http://localhost:4200/api
+    ports:
+      - "4200:4200"
+    depends_on:
+      prefect-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Runs your sample flow (prefect_hk_postgre.py) using flow.serve()
+  # Build once with: docker compose build flow-runner
+  flow-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: prefect-flow-runner
+    restart: unless-stopped
+    command: python prefect_hk_postgre.py
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+    extra_hosts:
+      # lets the container reach Postgres running on your WSL/host (host.docker.internal:5435)
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+
+volumes:
+  prefect_db_data:
